@@ -20,11 +20,13 @@ class main_st_ph(Enum):
 
 class main_st:
     def __init__(self):
+        print("INIT\n")
         self.main_st_ph = main_st_ph.CONNECT
         self.running = True
         self.motors = None
 
     def connect(self):
+        print("CONNECT\n")
         try:
             load_dotenv()
             HOST = os.getenv("SRV_HOST")
@@ -39,6 +41,7 @@ class main_st:
             self.main_st_ph = main_st_ph.CLOSE  
 
     def init(self):
+        print("INIT PINS AND MOTORS\n")
         try:
             Device.pin_factory = LGPIOFactory(chip=config.LGPIO_CH)
             self.motors = motors.init()
@@ -48,6 +51,7 @@ class main_st:
             self.main_st_ph = main_st_ph.CLOSE
 
     def send_test(self):
+        print("SEND_TEST\n")
         pkt = ack_pkt(
             header=pkt_h(
                 packet_t    = pkt_t.ACK,
@@ -61,14 +65,18 @@ class main_st:
         self.main_st_ph = main_st_ph.RECV_TEST
 
     def recv_test(self):
+        print("RECV_TEST\n")
         try:
-            time.sleep(const.TIMEOUT_DEF)
-            pkt = comm_mgr.recv()
+            while True:
+                time.sleep(1)
+                pkt = comm_mgr.recv()
 
-            if pkt is None:
-                raise TimeoutError("Handshake timeout")
-            if pkt.header.packet_t != pkt_t.ACK:
-                raise pkt_err()
+                if pkt is None:
+                    continue
+                elif pkt.header.packet_t != pkt_t.ACK:
+                    raise pkt_err()
+                else:
+                    break
 
             self.main_st_ph = main_st_ph.RUN
 
@@ -77,11 +85,13 @@ class main_st:
             self.main_st_ph = main_st_ph.CLOSE
 
     def operate(self):
+        print("RUNNING...\n")
         op = run_st()
         op.run()
         self.main_st_ph = main_st_ph.CLOSE
 
     def close(self):
+        print("CLOSING...\n")
         self.running = False
 
         try:

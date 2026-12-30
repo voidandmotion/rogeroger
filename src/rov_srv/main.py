@@ -15,10 +15,11 @@ class main_st_ph(Enum):
 
 class main_st:
     def __init__(self):
-        self.main_st_ph = main_st_ph.CONNECT
+        self.main_st_ph = main_st_ph.INIT
         self.running = True
 
     def init(self):
+        print("INIT\n")
         try:
             load_dotenv()
 
@@ -33,15 +34,20 @@ class main_st:
             self.main_st_ph = main_st_ph.CLOSE  
 
     def recv_test(self):
+        print("RECV_TEST\n")
         try:
-            time.sleep(const.TIMEOUT_DEF)
-            pkt = comm_mgr.recv()
+            i = 0
+            while True:
+                time.sleep(1)
+                pkt = comm_mgr.recv()
 
-            if pkt is None:
-                raise TimeoutError("Handshake timeout")
-            if pkt.header.packet_t != pkt_t.ACK:
-                raise pkt_err()
-
+                if pkt is None:
+                    continue
+                elif pkt.header.packet_t != pkt_t.ACK:
+                    raise pkt_err()
+                else:
+                    break
+            
             self.main_st_ph = main_st_ph.SEND_TEST
 
         except Exception as e:
@@ -49,6 +55,7 @@ class main_st:
             self.main_st_ph = main_st_ph.CLOSE
 
     def send_test(self):
+        print("SEND_TEST\n")
         pkt = ack_pkt(
             header=pkt_h(
                 packet_t    = pkt_t.ACK,
@@ -57,23 +64,26 @@ class main_st:
                 timestamp   = time.time_ns()
             )
         )
+        
         comm_mgr.send(pkt)
+        time.sleep(1)
 
         self.main_st_ph = main_st_ph.RUN
 
     def operate(self):
+        print("RUNNING...\n")
         op = run_st()
         op.run()
         self.main_st_ph = main_st_ph.CLOSE
 
     def close(self):
+        print("CLOSING...\n")
         self.running = False
         comm_mgr.close()
 
     def run(self):
         while self.running:
             match self.main_st_ph:
-                case main_st_ph.CONNECT:    self.connect()
                 case main_st_ph.INIT:       self.init()
                 case main_st_ph.SEND_TEST:  self.send_test()
                 case main_st_ph.RECV_TEST:  self.recv_test()

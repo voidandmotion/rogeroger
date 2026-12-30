@@ -52,11 +52,11 @@ class comm:
 
             try:
                 data = pkt.pack()
-                print(f"[CLIENT] Sending {len(data)} bytes")
+                print(f"[COMM] Sending {len(data)} bytes")
                 self.conn.sendall(data)
 
             except OSError as exc:
-                print(f"[CLIENT] Send error: {exc}")
+                print(f"[COMM] Send error: {exc}")
                 self.running = False
 
     def __listen(self):
@@ -70,7 +70,8 @@ class comm:
                     chunk = self.conn.recv(pkt_h.SIZE - len(data))
 
                     if not chunk:
-                        raise ConnectionError("Connection closed")
+                        time.sleep(0.001)
+                        continue
 
                     data.extend(chunk)
 
