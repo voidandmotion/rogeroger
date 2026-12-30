@@ -1,7 +1,6 @@
 from itertools import count
 import queue
-from typing import ClassVar
-from shared.proto import base_pkt
+from proto import base_pkt
 
 class que_err(Exception):
     pass
@@ -17,7 +16,7 @@ class cmd_q:
             pkt.header.priority_t,
             pkt.header.timestamp,
             next(self.counter),
-            pkt,
+            pkt
         )
 
         try:
@@ -26,7 +25,7 @@ class cmd_q:
         except queue.Full:
             return False
 
-    def get(self, timeout: float = 0.1) -> base_pkt | None:
+    def get(self) -> base_pkt | None:
         try:
             return self.que.get_nowait()[3]
         except queue.Empty:

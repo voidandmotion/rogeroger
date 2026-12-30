@@ -4,11 +4,11 @@ from enum import Enum, auto
 from gpiozero import Device
 from gpiozero.pins.lgpio import LGPIOFactory
 from dotenv import load_dotenv
-import shared.const as const
-from shared.comm import comm_mgr
-from shared.proto import pkt_h, ack_pkt, pri_t, pkt_t, pkt_err
-import rov.motors as motors
-import rov.config
+import const
+from comm import comm_mgr
+from proto import pkt_h, ack_pkt, pri_t, pkt_t, pkt_err
+import motors as motors
+import config
 
 class main_st_ph(Enum):
     CONNECT     = auto()
@@ -16,34 +16,35 @@ class main_st_ph(Enum):
     SEND_TEST   = auto()
     RECV_TEST   = auto()
     RUN         = auto()
-    STOP        = auto()
     CLOSE       = auto()
 
 class main_st:
-
     def __init__(self):
         self.main_st_ph = main_st_ph.CONNECT
         self.running = True
+        self.motors = None
 
     def connect(self):
         try:
             load_dotenv()
-            SRV_HOST = os.getenv("SRV_HOST")
-            SRV_PORT = os.getenv("SRV_PORT")
+            HOST = os.getenv("SRV_HOST")
+            PORT = int(os.getenv("SRV_PORT"))
 
-            comm_mgr.init(SRV_HOST, SRV_PORT, const.IS_SRV)
+            comm_mgr.init(HOST, PORT, False)
             comm_mgr.start()
 
             self.main_st_ph = main_st_ph.INIT
-        except:
+        except Exception as e:
+            print(e)
             self.main_st_ph = main_st_ph.CLOSE  
 
     def init(self):
         try:
-            Device.pin_factory = LGPIOFactory(chip=rov.config.LGPIO_CH)
-            motors.init()
+            Device.pin_factory = LGPIOFactory(chip=config.LGPIO_CH)
+            self.motors = motors.init()
             self.main_st_ph = main_st_ph.SEND_TEST
-        except:
+        except Exception as e:
+            print(e)
             self.main_st_ph = main_st_ph.CLOSE
 
     def send_test(self):
@@ -61,7 +62,8 @@ class main_st:
 
     def recv_test(self):
         try:
-            pkt = comm_mgr.recv(timeout=5.0)
+            time.sleep(const.TIMEOUT_DEF)
+            pkt = comm_mgr.recv()
 
             if pkt is None:
                 raise TimeoutError("Handshake timeout")
@@ -70,7 +72,8 @@ class main_st:
 
             self.main_st_ph = main_st_ph.RUN
 
-        except:
+        except Exception as e:
+            print(e)
             self.main_st_ph = main_st_ph.CLOSE
 
     def operate(self):
@@ -82,7 +85,8 @@ class main_st:
         self.running = False
 
         try:
-            motors.close()
+            if (self.motors != None):
+                motors.close(self.motors)
         finally:
             comm_mgr.close()
 
@@ -97,7 +101,6 @@ class main_st:
                 case main_st_ph.CLOSE:      self.close()
 
 class run_st:
-
     def __init__(self):
         self.running = True
 

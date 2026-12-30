@@ -1,7 +1,7 @@
 from gpiozero import Motor
 from dataclasses import dataclass
-import rov.config
-import shared.const
+import config
+import const
 
 @dataclass
 class motors:
@@ -20,24 +20,24 @@ class motors_duty:
 def init() -> motors:
     return motors(
         a = Motor(
-            forward=rov.config.IN1_A_PIN, 
-            backward=rov.config.IN2_A_PIN, 
-            enable=rov.config.ENA_A_PIN
+            forward=config.IN1_A_PN, 
+            backward=config.IN2_A_PN, 
+            enable=config.ENA_A_PN
         ),
         b = Motor(
-            forward=rov.config.IN3_A_PIN, 
-            backward=rov.config.IN4_A_PIN, 
-            enable=rov.config.ENB_A_PIN
+            forward=config.IN3_A_PN, 
+            backward=config.IN4_A_PN, 
+            enable=config.ENB_A_PN
         ),
         c = Motor(
-            forward=rov.config.IN1_B_PIN, 
-            backward=rov.config.IN2_B_PIN, 
-            enable=rov.config.ENA_B_PIN
+            forward=config.IN1_B_PN, 
+            backward=config.IN2_B_PN, 
+            enable=config.ENA_B_PN
         ),
         d = Motor(
-            forward=rov.config.IN3_B_PIN, 
-            backward=rov.config.IN4_B_PIN, 
-            enable=rov.config.ENB_B_PIN
+            forward=config.IN3_B_PN, 
+            backward=config.IN4_B_PN, 
+            enable=config.ENB_B_PN
         )
     )
 
@@ -68,6 +68,6 @@ def close(motors: motors) -> None:
 
 def __clamp(r: float) -> float:
     return max(
-        shared.const.MIN_MOTOR_RATIO, 
-        min(shared.const.MAX_MOTOR_RATIO, abs(float(r)))
+        const.MIN_MOTOR_RATIO, 
+        min(const.MAX_MOTOR_RATIO, abs(float(r)))
     )

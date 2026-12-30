@@ -1,15 +1,15 @@
 import socket
 import threading
 from typing import ClassVar, Self
-import shared.queue as que
-from shared.proto import base_pkt, pkt_h, pkt_err, decode_pkt
-import shared.const
+import que
+from proto import base_pkt, pkt_h, pkt_err, decode_pkt
+import const
+import time
 
 class comm_err(Exception):
     pass
 
 class comm:
-
     def __init__(self):
         self.conn = None
         self.running = False
@@ -36,59 +36,72 @@ class comm:
         self.send_thread.start()
         self.listen_thread.start()
 
-    def send(self, data):
-        self.send_queue.put(data)
+    def send(self, pkt):
+        self.send_queue.put(pkt)
 
-    def recv(self, timeout=None) -> base_pkt:
-        return self.recv_queue.get(timeout=timeout)
+    def recv(self) -> base_pkt:
+        return self.recv_queue.get()
 
     def __send(self):
         while self.running:
-            data = self.send_queue.get()
+            pkt = self.send_queue.get()
 
-            if data is None:
+            if pkt is None:
+                time.sleep(0.001)
                 continue
 
             try:
+                data = pkt.pack()
+                print(f"[CLIENT] Sending {len(data)} bytes")
                 self.conn.sendall(data)
-            except OSError:
+
+            except OSError as exc:
+                print(f"[CLIENT] Send error: {exc}")
                 self.running = False
-                break
 
     def __listen(self):
+        print("[COMM] Listener started")
+
         try:
             while self.running:
-
-                # Read complete header
                 data = bytearray()
 
                 while len(data) < pkt_h.SIZE:
                     chunk = self.conn.recv(pkt_h.SIZE - len(data))
+
                     if not chunk:
                         raise ConnectionError("Connection closed")
 
                     data.extend(chunk)
 
+                print(f"[COMM] Header received: {len(data)} bytes")
+
                 raw_header = bytes(data)
                 header = pkt_h.unpack(raw_header)
-                if header.sz > const.MAX_PAYLOAD_SIZE:
+
+                print(f"[COMM] Header: {header}")
+
+                if header.sz > const.MAX_PAYLOAD_SZ:
                     raise pkt_err("Payload too large")
 
-                # Read complete payload
                 data = bytearray()
 
                 while len(data) < header.sz:
                     chunk = self.conn.recv(header.sz - len(data))
+
                     if not chunk:
                         raise ConnectionError("Connection closed")
 
                     data.extend(chunk)
 
-                payload = bytes(data)
-                pkt = decode_pkt(raw_header + payload)
+                pkt = decode_pkt(raw_header + bytes(data))
+
+                print(f"[COMM] Packet decoded: {pkt}")
+
                 self.recv_queue.put(pkt)
 
         except (ConnectionError, OSError, pkt_err) as exc:
+            print(f"[COMM] Listener error: {exc}")
             self.running = False
 
     def close(self):
@@ -110,7 +123,7 @@ class comm:
             if thread and thread is not current:
                 thread.join(timeout=1.0)
 
-    def __enter__(self) -> Self:
+    def init(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc, tb):
@@ -118,25 +131,22 @@ class comm:
         return False
 
 class cli_comm(comm):
-
     def __init__(self, host, port):
         super().__init__()
         self.host = host
         self.port = port
 
-    def __enter__(self) -> Self:
+    def init(self) -> Self:
         self.conn = socket.socket(
             socket.AF_INET,
             socket.SOCK_STREAM
         )
 
         self.conn.connect((self.host, self.port))
-        self.start()
 
         return self
 
 class srv_comm(comm):
-
     def __init__(self, host, port):
         super().__init__()
 
@@ -144,7 +154,7 @@ class srv_comm(comm):
         self.port = port
         self.sock = None
 
-    def __enter__(self) -> Self:
+    def init(self) -> Self:
         self.sock = socket.socket(
             socket.AF_INET,
             socket.SOCK_STREAM
@@ -178,6 +188,8 @@ class comm_mgr:
             cls.com = srv_comm(host, port)
         else:
             cls.com = cli_comm(host, port)
+        
+        cls.com.init()
 
     @classmethod
     def start(cls):
@@ -185,11 +197,11 @@ class comm_mgr:
 
     @classmethod
     def send(cls, pkt: base_pkt):
-        cls.com.send(pkt.pack())
+        cls.com.send(pkt)
 
     @classmethod
-    def recv(cls, timeout=None) -> base_pkt | None:
-        return cls.com.recv(timeout)
+    def recv(cls) -> base_pkt | None:
+        return cls.com.recv()
 
     @classmethod
     def close(cls):

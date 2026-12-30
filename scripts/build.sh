@@ -1,19 +1,42 @@
 #!/bin/bash
 set -e
+shopt -s extglob
 
-apt update
-apt install -y python3 python3-venv python3-pip python3-gpiozero python3-lgpio gpiod
-python3 --version
+t="$1"
 
-groupadd -f gpio
-usermod -aG gpio,dialout "$USER"
+if [ "$t" = "s" ]; then
+    mkdir -p build
+    cp -r src/shared/!(__init__.py) src/rov_srv/!(__init__.py) build/
+else
+    USER_NAME="raspberrypi"
+    USER_HOME="/home/$USER_NAME"
+    VENV="$USER_HOME/venv"
 
-echo 'KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"' | tee /etc/udev/rules.d/99-gpio.rules > /dev/null
-udevadm control --reload-rules && sudo udevadm trigger
+    apt update
+    apt install -y python3 python3-venv python3-pip \
+        python3-gpiozero python3-lgpio gpiod
 
-python3 -m venv --system-site-packages ~/venv
-~/venv/bin/pip install --upgrade pip
+    python3 --version
+    groupadd -f gpio
+    usermod -aG gpio,dialout "$USER_NAME"
 
-if [ -s ~/requirements.txt ]; then
-    ~/venv/bin/pip install -r ~/requirements.txt
+    echo 'KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"' \
+        > /etc/udev/rules.d/99-gpio.rules
+
+    udevadm control --reload-rules
+    udevadm trigger
+
+    if [ ! -f "$VENV/bin/activate" ]; then
+        python3 -m venv --system-site-packages "$VENV"
+    fi
+
+    chown -R "$USER_NAME:$USER_NAME" "$VENV"
+    sudo -u "$USER_NAME" "$VENV/bin/python" -m pip install --upgrade pip
+
+    if [ -s "$USER_HOME/requirements.txt" ]; then
+        sudo -u "$USER_NAME" "$VENV/bin/python" -m pip install \
+            -r "$USER_HOME/requirements.txt"
+    fi
+
+    echo "Python environment setup complete."
 fi

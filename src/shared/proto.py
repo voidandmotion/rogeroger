@@ -1,11 +1,10 @@
-
 import struct
 import secrets
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import ClassVar, Self
 from enum import IntEnum
-import shared.const
+import const
 
 class pkt_t(IntEnum):
     ACK         = 0
@@ -24,13 +23,14 @@ class pkt_err(Exception):
 
 @dataclass
 class pkt_h:
-    FORMAT: ClassVar[str] = "!BBIQ16sI"
+    FORMAT: ClassVar[str] = "!BBIIQ16sI"
     SIZE:   ClassVar[int] = struct.calcsize(FORMAT)
 
     packet_t:   pkt_t
     priority_t: pri_t
-    seq:        int
-    timestamp:  int
+    seq:        int     = 0
+    seq_tot:    int     = 1
+    timestamp:  int     = 0
     id:         bytes   = field(default_factory=lambda: secrets.token_bytes(16))
     sz:         int     = 0
 
@@ -40,32 +40,34 @@ class pkt_h:
             self.packet_t,
             self.priority_t,
             self.seq,
+            self.seq_tot,
             self.timestamp,
             self.id,
-            self.sz,
+            self.sz
         )
 
     @classmethod
     def unpack(cls, data: bytes) -> Self:
         if len(data) != cls.SIZE:
-            raise pkt_err("Invalid header size")
+            raise pkt_err()
 
         try:
-            packet_t, priority_t, seq, timestamp, packet_id, sz = (
+            packet_t, priority_t, seq, seq_tot, timestamp, packet_id, sz = (
                 struct.unpack(cls.FORMAT, data)
             )
 
             return cls(
-                packet_t=pkt_t(packet_t),
-                priority_t=pri_t(priority_t),
-                seq=seq,
-                timestamp=timestamp,
-                id=packet_id,
-                sz=sz,
+                packet_t        = pkt_t(packet_t),
+                priority_t      = pri_t(priority_t),
+                seq             = seq,
+                seq_tot         = seq_tot,
+                timestamp       = timestamp,
+                id              = packet_id,
+                sz              = sz
             )
 
         except (ValueError, struct.error) as exc:
-            raise pkt_err("Invalid packet header") from exc
+            raise pkt_err() from exc
 
 @dataclass
 class base_pkt(ABC):
@@ -80,30 +82,28 @@ class base_pkt(ABC):
     def unpack(cls, header: pkt_h, data: bytes) -> Self:
         ...
 
-    def pack_payload(self, payload: bytes) -> bytes:
+    def packall(self, payload: bytes) -> bytes:
         self.header.sz = len(payload)
         return self.header.pack() + payload
 
 @dataclass
 class ack_pkt(base_pkt):
     FORMAT: ClassVar[str] = "!"
-    SIZE:   ClassVar[int] = struct.calcsize(FORMAT)
 
     def pack(self) -> bytes:
         payload = struct.pack(self.FORMAT)
-        return self.pack_payload(payload)
+        return self.packall(payload)
 
     @classmethod
     def unpack(cls, header: pkt_h, data: bytes) -> Self:
-        if len(data) != cls.SIZE:
-            raise pkt_err("Invalid ACK payload size")
+        if len(data) != header.sz:
+            raise pkt_err()
 
         return cls(header=header)
 
 @dataclass
 class ctl_pkt(base_pkt):
     FORMAT: ClassVar[str] = "!ffff"
-    SIZE:   ClassVar[int] = struct.calcsize(FORMAT)
 
     motor_a_duty: float = 0.0
     motor_b_duty: float = 0.0
@@ -116,15 +116,15 @@ class ctl_pkt(base_pkt):
             self.motor_a_duty,
             self.motor_b_duty,
             self.motor_c_duty,
-            self.motor_d_duty,
+            self.motor_d_duty
         )
 
-        return self.pack_payload(payload)
+        return self.packall(payload)
 
     @classmethod
     def unpack(cls, header: pkt_h, data: bytes) -> Self:
-        if len(data) != cls.SIZE:
-            raise pkt_err("Invalid CONTROL payload size")
+        if len(data) != header.sz:
+            raise pkt_err()
 
         payload = struct.unpack(cls.FORMAT, data)
 
@@ -135,16 +135,15 @@ class ctl_pkt(base_pkt):
                     "motor_a_duty",
                     "motor_b_duty",
                     "motor_c_duty",
-                    "motor_d_duty",
+                    "motor_d_duty"
                 ),
-                payload,
+                payload
             )),
         )
 
 @dataclass
 class telem_pkt(base_pkt):
     FORMAT: ClassVar[str] = "!fiffffff"
-    SIZE:   ClassVar[int] = struct.calcsize(FORMAT)
 
     uptime:         float   = 0.0
     sig_lvl:        int     = 0
@@ -165,15 +164,15 @@ class telem_pkt(base_pkt):
             self.motor_a_duty,
             self.motor_b_duty,
             self.motor_c_duty,
-            self.motor_d_duty,
+            self.motor_d_duty
         )
 
-        return self.pack_payload(payload)
+        return self.packall(payload)
 
     @classmethod
     def unpack(cls, header: pkt_h, data: bytes) -> Self:
-        if len(data) != cls.SIZE:
-            raise pkt_err("Invalid TELEMETRY payload size")
+        if len(data) != header.sz:
+            raise pkt_err()
 
         payload = struct.unpack(cls.FORMAT, data)
 
@@ -188,9 +187,9 @@ class telem_pkt(base_pkt):
                     "motor_a_duty",
                     "motor_b_duty",
                     "motor_c_duty",
-                    "motor_d_duty",
+                    "motor_d_duty"
                 ),
-                payload,
+                payload
             )),
         )
 
@@ -199,7 +198,7 @@ class vid_pkt(base_pkt):
     data: bytes = b""
 
     def pack(self) -> bytes:
-        return self.pack_payload(self.data)
+        return self.packall(self.data)
 
     @classmethod
     def unpack(cls, header: pkt_h, data: bytes) -> Self:
@@ -210,16 +209,16 @@ class vid_pkt(base_pkt):
 
 def decode_pkt(data: bytes) -> base_pkt:
     if len(data) < pkt_h.SIZE:
-        raise pkt_err("Incomplete packet header")
+        raise pkt_err()
 
     header = pkt_h.unpack(data[:pkt_h.SIZE])
     payload = data[pkt_h.SIZE:]
 
-    if header.sz > const.MAX_PAYLOAD_SIZE:
-        raise pkt_err("Payload exceeds maximum size")
+    if header.sz > const.MAX_PAYLOAD_SZ:
+        raise pkt_err()
 
     if len(payload) != header.sz:
-        raise pkt_err("Invalid packet payload size")
+        raise pkt_err()
 
     match header.packet_t:
         case pkt_t.ACK:
@@ -235,4 +234,4 @@ def decode_pkt(data: bytes) -> base_pkt:
             return vid_pkt.unpack(header, payload)
 
         case _:
-            raise pkt_err("Unknown packet type")
+            raise pkt_err()
